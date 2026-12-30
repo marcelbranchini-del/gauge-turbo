@@ -33,7 +33,13 @@ h1{font-size:19px;margin:0}
 .nd::after{width:.22em;border-radius:.11em;background:#ff3a2a}
 .hub{position:absolute;inset:42.5%;border-radius:50%;background:radial-gradient(circle at 40% 32%,#3a3a3a,#0c0c0c 70%)}
 .va{position:absolute;left:0;right:0;top:75%;text-align:center;font-size:1.25em;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 .35em #fff8}
-.ga.hot .va{color:#ff5b4c;text-shadow:0 0 .4em #ff2a1c}
+.nd.short::before,.nd.short::after{bottom:74%;height:16%}
+.nd.short::before{width:.6em}.nd.short::after{width:.24em}
+.core{position:absolute;inset:24.5%;border-radius:50%;background:#0b0808;box-shadow:inset 0 0 0 1px #3a3a3a;z-index:1}
+.tri{position:absolute;width:25%;text-align:center;z-index:2;line-height:1.05}
+.tri b{display:block;font-size:1.1em;font-variant-numeric:tabular-nums;text-shadow:0 0 .35em #fff8}
+.tri span{display:block;font-size:max(.6em,11px);color:#d0d0cc}
+.ga.hot .va,.tri.hot b{color:#ff5b4c;text-shadow:0 0 .4em #ff2a1c}
 .un{position:absolute;left:0;right:0;top:57.5%;text-align:center;font-size:max(.62em,11px);line-height:1.1;color:#d0d0cc}
 #dash.full{position:fixed;left:0;top:0;z-index:9;padding:0}
 #msg{margin:0;min-height:1.45em;text-align:center}
@@ -91,38 +97,55 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* mostradores: o fundo com brilho é desenhado uma vez; só o ponteiro se move */
 const G=[
- {k:'wat',a:'w',t:'água',lo:50,hi:130,maj:20,sub:4,d:0,red:[[110,130]]},
- {k:'iat',a:'i',t:'ar adm.',lo:0,hi:80,maj:20,sub:4,d:0,red:[]},
- {k:'spd',a:'s',t:'km/h',lo:0,hi:240,maj:40,sub:4,d:0,red:[],big:1},
- {k:'tur',a:'b',t:'turbo bar',lo:-1,hi:1.5,maj:.5,sub:5,d:2,red:[],big:1},
- {k:'lam',a:'l',t:'lambda',lo:.6,hi:1.4,maj:.2,sub:4,d:2,red:[]},
- {k:'bat',a:'v',t:'volts',lo:10,hi:16,maj:2,sub:4,d:1,red:[[10,11.5],[15,16]]}];
-for(const g of G){const e=document.createElement('div');e.className='ga';e.style.gridArea=g.a;e.innerHTML='<canvas></canvas><div class="nd"></div><div class="hub"></div><div class="va">–</div><div class="un"></div>';$('dash').append(e);g.e=e;[g.c,g.n,,g.v,g.u]=e.children;g.pos=-135}
+ {k:'spd',a:'s',t:'km/h',lo:0,hi:240,maj:40,sub:4,d:0,big:1},
+ {k:'tur',a:'b',t:'turbo bar',lo:-1,hi:1.5,maj:.5,sub:5,d:2,big:1},
+ {k:'lam',a:'l',t:'lambda',lo:.6,hi:1.4,maj:.2,sub:4,d:2}];
+/* três escalas no mesmo mostrador: a0 e a1 são os ângulos do mínimo e do máximo (0 = topo) */
+const T={a:'v',subs:[
+ {k:'wat',t:'água',lo:70,hi:110,tk:8,d:0,un:'°',a0:-102,a1:-18,red:[105,110],hot:v=>v>=105,p:'left:25%;top:36%'},
+ {k:'iat',t:'ar',lo:10,hi:60,tk:10,d:0,un:'°',a0:18,a1:102,hot:()=>false,p:'left:50%;top:36%'},
+ {k:'bat',t:'volts',lo:12,hi:15,tk:6,d:1,un:'',a0:222,a1:138,hot:v=>v<11.8||v>15,p:'left:37.5%;top:55%'}]};
+const make=(a,h)=>{const e=document.createElement('div');e.className='ga';e.style.gridArea=a;e.innerHTML='<canvas></canvas>'+h;$('dash').append(e);return e};
+for(const g of G){g.e=make(g.a,'<div class="nd"></div><div class="hub"></div><div class="va">–</div><div class="un"></div>');[g.c,g.n,,g.v,g.u]=g.e.children;g.pos=g.a0=-135;g.a1=135}
+T.e=make(T.a,T.subs.map(u=>'<div class="nd short"></div>').join('')+'<div class="core"></div>'+T.subs.map(u=>`<div class="tri" style="${u.p}"><b>–</b><span>${u.t}</span></div>`).join(''));
+T.c=T.e.children[0];T.subs.forEach((u,i)=>{u.n=T.e.children[1+i];u.e=T.e.children[5+i];u.v=u.e.firstChild;u.pos=u.a0});
+const ALL=[...G,...T.subs];
 $('leds').innerHTML='<i></i>'.repeat(12);
 const num=(x,d)=>x.toFixed(d).replace('.',',').replace('-','−');
 const boost=()=>{const m=get('map');return m==null||baro==null?null:(m-baro)/100};
 const value=g=>{if(g.k!=='tur')return get(g.k);const b=boost();return b==null?null:psi?b*PSI:b};
-function drawDial(g){
-  const w=g.size,q=Math.min(3,devicePixelRatio||1),x=g.c.getContext('2d'),R=w/2;if(!w)return;
+function face(g){
+  const w=g.size,q=Math.min(3,devicePixelRatio||1),x=g.c.getContext('2d'),R=w/2;
   g.c.width=g.c.height=Math.round(w*q);x.scale(q,q);x.translate(R,R);
-  const an=v=>((v-g.lo)/(g.hi-g.lo)*270-225)*Math.PI/180;g.an=an;
   let f=x.createLinearGradient(0,-R,0,R);f.addColorStop(0,'#4a4a4a');f.addColorStop(.5,'#1b1b1b');f.addColorStop(1,'#333');
   x.fillStyle=f;x.beginPath();x.arc(0,0,R-1,0,7);x.fill();
   f=x.createRadialGradient(0,0,R*.1,0,0,R*.95);f.addColorStop(0,'#1d1312');f.addColorStop(.7,'#100b0b');f.addColorStop(1,'#050505');
   x.fillStyle=f;x.beginPath();x.arc(0,0,R*.955,0,7);x.fill();
-  const glow=(c,b)=>{x.shadowColor=c;x.shadowBlur=b*q*w/170};
-  x.strokeStyle='#ff2a1c';glow('#ff2a1c',6);x.lineWidth=R*.045;
-  const red=g.k==='tur'?[[psi?limit*PSI:limit,g.hi]]:g.red;
-  for(const [a,b] of red){x.beginPath();x.arc(0,0,R*.9,an(a),an(b));x.stroke()}
-  const n=Math.round((g.hi-g.lo)/g.maj),fs=w*(g.big?.082:.1);
-  x.textAlign='center';x.textBaseline='middle';x.font='600 '+fs+'px "Helvetica Neue",Arial,sans-serif';
-  for(let i=0;i<=n*g.sub;i++){const v=g.lo+i*g.maj/g.sub,m=i%g.sub===0,a=an(v),c=Math.cos(a),y=Math.sin(a);
-    x.strokeStyle=m?'#ff3a2a':'#c9c9c5';glow(m?'#ff2a1c':'#fff',m?6:2);x.lineWidth=R*(m?.034:.013);
-    x.beginPath();x.moveTo(c*R*.9,y*R*.9);x.lineTo(c*R*(m?.77:.82),y*R*(m?.77:.82));x.stroke();
-    if(m){x.fillStyle='#fff';glow('rgba(255,244,232,.9)',7);const t=num(v,g.maj%1?1:0).replace(/,0$/,'');x.fillText(t,c*R*.61,y*R*.61)}}
+  x.textAlign='center';x.textBaseline='middle';
+  return {x,R,w,glow:(c,b)=>{x.shadowColor=c;x.shadowBlur=b*q*w/170}};
+}
+function tick(o,a,m){const {x,R,glow}=o,c=Math.cos(a),y=Math.sin(a);
+  x.strokeStyle=m?'#ff3a2a':'#c9c9c5';glow(m?'#ff2a1c':'#fff',m?6:2);x.lineWidth=R*(m?.034:.013);
+  x.beginPath();x.moveTo(c*R*.9,y*R*.9);x.lineTo(c*R*(m?.77:.82),y*R*(m?.77:.82));x.stroke()}
+function label(o,a,t,k){o.x.fillStyle='#fff';o.glow('rgba(255,244,232,.9)',7);o.x.fillText(t,Math.cos(a)*o.R*k,Math.sin(a)*o.R*k)}
+function redArc(o,a,b){o.x.strokeStyle='#ff2a1c';o.glow('#ff2a1c',6);o.x.lineWidth=o.R*.045;o.x.beginPath();o.x.arc(0,0,o.R*.9,a,b);o.x.stroke()}
+const rad=d=>(d-90)*Math.PI/180;
+function drawTri(){
+  if(!T.size)return;const o=face(T);o.x.font='600 '+T.size*.088+'px "Helvetica Neue",Arial,sans-serif';
+  for(const u of T.subs){const an=v=>rad(u.a0+(v-u.lo)/(u.hi-u.lo)*(u.a1-u.a0));
+    if(u.red)redArc(o,an(u.red[0]),an(u.red[1]));
+    for(let i=0;i<=u.tk;i++)tick(o,an(u.lo+(u.hi-u.lo)*i/u.tk),i===0||i===u.tk);
+    label(o,an(u.lo),String(u.lo),.64);label(o,an(u.hi),String(u.hi),.64)}
+}
+function drawDial(g){
+  if(!g.size)return;const o=face(g),{x,w}=o,an=v=>rad(-135+(v-g.lo)/(g.hi-g.lo)*270);
+  if(g.k==='tur')redArc(o,an(psi?limit*PSI:limit),an(g.hi));
+  const n=Math.round((g.hi-g.lo)/g.maj);x.font='600 '+w*(g.big?.082:.1)+'px "Helvetica Neue",Arial,sans-serif';
+  for(let i=0;i<=n*g.sub;i++){const v=g.lo+i*g.maj/g.sub,m=i%g.sub===0;tick(o,an(v),m);
+    if(m)label(o,an(v),num(v,g.maj%1?1:0).replace(/,0$/,''),.61)}
   g.u.textContent=g.k==='lam'&&lamAsk?'λ pedida':g.t;
 }
-function units(){const g=G[3];Object.assign(g,psi?{lo:-15,hi:25,maj:10,sub:5,d:1,t:'turbo psi'}:{lo:-1,hi:1.5,maj:.5,sub:5,d:2,t:'turbo bar'});
+function units(){const g=G[1];Object.assign(g,psi?{lo:-15,hi:25,maj:10,sub:5,d:1,t:'turbo psi'}:{lo:-1,hi:1.5,maj:.5,sub:5,d:2,t:'turbo bar'});
   $('limv').textContent=num(psi?limit*PSI:limit,psi?1:2)+(psi?' psi':' bar');$('limit').value=limit;$('shift').value=shift;$('shiftv').textContent=shift.toLocaleString('pt-BR')+' rpm';
   $('unit').textContent=psi?'Usar bar':'Usar psi';if(g.size)drawDial(g)}
 function layout(){
@@ -134,10 +157,10 @@ function layout(){
   D.style.transform=turn?`translateX(${iw}px) rotate(90deg)`:'';D.style.transformOrigin='0 0';
   document.body.style.overflow=full?'hidden':'';
   let L,s;
-  if(wide){const h=H-60;L=Math.floor(Math.min(h,(W-30)*.325));s=Math.floor(Math.min((h-6)/2,(W-30)*.17,L*.62));
-    D.style.gridTemplate=`"t t t t" 44px "w s b l" ${s}px "i s b v" ${s}px / ${s}px ${L}px ${L}px ${s}px`}
-  else{L=s=Math.floor(Math.min(300,(W-8)/2));D.style.gridTemplate=`"t t" 44px "s b" ${L}px "l v" ${s}px "w i" ${s}px / ${L}px ${L}px`}
-  for(const g of G){const z=g.big?L:s;g.size=z;g.e.style.cssText+=`;width:${z}px;height:${z}px;font-size:${z/10}px;align-self:center`;drawDial(g)}
+  if(wide){const h=H-60;L=Math.floor(Math.min(h,(W-26)*.285));s=Math.floor(Math.min(h,(W-26)*.214));
+    D.style.gridTemplate=`"t t t t" 44px "l s b v" ${L}px / ${s}px ${L}px ${L}px ${s}px`}
+  else{L=s=Math.floor(Math.min(300,(W-8)/2));D.style.gridTemplate=`"t t" 44px "s b" ${L}px "l v" ${s}px / ${L}px ${L}px`}
+  for(const g of [...G,T]){const z=g.big?L:s;g.size=z;g.e.style.cssText+=`;width:${z}px;height:${z}px;font-size:${z/10}px;align-self:center`;g===T?drawTri():drawDial(g)}
 }
 function drawHist(){
   const s=$('hist'),w=s.clientWidth||300,h=96,now=Date.now(),y=b=>h-4-(Math.max(MIN,Math.min(MAX,b))-MIN)/(MAX-MIN)*(h-8);
@@ -157,8 +180,8 @@ function lights(){
   if(n!==lit){lit=n;$('leds').className=n===99?'shift':'';[...$('leds').children].forEach((e,i)=>e.className=i<n?'on':'')}
 }
 function paint(){
-  for(const g of G){const v=value(g);g.v.textContent=v==null?'–':num(v,g.d);
-    g.e.classList.toggle('hot',v!=null&&(g.k==='tur'?boost()>=limit:g.red.some(([a,b])=>a===g.lo?v<b:v>=a)))}
+  for(const g of ALL){const v=value(g);g.v.textContent=v==null?'–':num(v,g.d)+(g.un||'');
+    g.e.classList.toggle('hot',v!=null&&(g.k==='tur'?boost()>=limit:!!g.hot&&g.hot(v)))}
   const r=get('rpm');$('rev').textContent=r==null?'–':Math.round(r/10)*10;
   $('peak').textContent=peak==null?'–':num(psi?peak*PSI:peak,psi?1:2);
   $('rpm').textContent=rpk==null?'–':Math.round(rpk);
@@ -170,7 +193,7 @@ function paint(){
 }
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 function frame(){
-  for(const g of G){const v=value(g),t=v==null?-135:(Math.max(g.lo,Math.min(g.hi,v))-g.lo)/(g.hi-g.lo)*270-135;
+  for(const g of ALL){const v=value(g),t=v==null?g.a0:g.a0+(Math.max(g.lo,Math.min(g.hi,v))-g.lo)/(g.hi-g.lo)*(g.a1-g.a0);
     g.pos+=(t-g.pos)*(calm?1:.2);if(Math.abs(g.pos-(g.was??999))>.05){g.was=g.pos;g.n.style.transform=`rotate(${g.pos}deg)`}}
   lights();requestAnimationFrame(frame);
 }
