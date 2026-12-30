@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gauge de turbo</title>
+<meta name="claude:search" content="Manômetro de pressão do turbo para celular, ligado a um adaptador OBD2 ELM327 por Bluetooth LE. Mostra pressão, pico, rotação e histórico num mostrador preto com ponteiro vermelho, com alerta ajustável e modo de demonstração. Também conhecido como boost gauge.">
+<style>
+:root{--bg:#101112;--dial:#191b1d;--ink:#f6f6f4;--dim:#a3a7aa;--line:#34383b;--red:#ff3b2f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.45 "Avenir Next","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:14px 16px 32px;display:grid;gap:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:19px;margin:0}
+#state{font-size:14px;color:var(--dim);text-align:right}
+#state.live{color:var(--ink);font-weight:600}
+#state.demo{background:var(--ink);color:#111;padding:3px 10px;border-radius:4px;font-weight:700}
+#dial{display:block;width:100%;max-width:min(520px,82vh);margin:auto}
+#dial text{fill:var(--ink);text-anchor:middle;font-family:inherit;font-variant-numeric:tabular-nums}
+#dial .dim{fill:var(--dim)}
+body.alert #dial .face{fill:#8d120b}
+#msg{margin:0;min-height:1.45em;text-align:center}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row button{flex:1 1 120px}
+button{min-height:48px;border:1px solid var(--line);border-radius:6px;background:var(--dial);color:var(--ink);font:600 16px inherit;font-family:inherit;padding:8px 14px}
+button.main{background:var(--red);border-color:var(--red);color:#160200}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;border-block:1px solid var(--line)}
+dl div{padding:10px 4px;text-align:center}
+dt{font-size:13px;color:var(--dim)}
+dd{margin:0;font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}
+#hist{display:block;width:100%;height:96px}
+.cap{font-size:13px;color:var(--dim);margin:0}
+label{display:flex;justify-content:space-between;font-weight:600}
+input{width:100%;height:44px;accent-color:var(--red)}
+summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+pre{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#000;padding:12px;margin:0 0 10px}
+@media(orientation:landscape) and (min-width:640px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}header{grid-column:1/-1}.g{grid-row:2/span 6}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Pressão do turbo</h1><span id="state" role="status">Desconectado</span></header>
+<div class="g"><svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Manômetro do turbo"></svg><p id="msg"></p></div>
+<div class="row"><button id="connect" class="main">Conectar</button><button id="demo">Demonstração</button></div>
+<dl><div><dt>Pico</dt><dd id="peak">–</dd></div><div><dt>Rotação</dt><dd id="rpm">–</dd></div><div><dt>Coletor kPa</dt><dd id="map">–</dd></div><div><dt id="barol">Atm. kPa</dt><dd id="baro">–</dd></div></dl>
+<div><svg id="hist" role="img" aria-label="Pressão nos últimos 30 segundos"></svg><p class="cap">Últimos 30 segundos. A linha horizontal é 0.</p></div>
+<div class="row"><button id="reset">Zerar pico</button><button id="unit">Usar psi</button><button id="copy">Copiar registro</button></div>
+<div><label for="limit"><span>Alerta acima de</span><output id="limv" for="limit"></output></label><input id="limit" type="range" min="0.5" max="1.5" step="0.05"></div>
+<details><summary>Diagnóstico da conexão</summary><pre id="log"></pre><button id="copylog">Copiar diagnóstico</button></details>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), PSI=14.5038, MIN=-1, MAX=1.5;
+const load=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+let psi=load('unit','bar')==='psi', limit=+load('limit','1.3')||1.3;
+let mode='off', map=null, baro=null, baroSrc='', rpm=null, peak=null, last=0, shown=MIN, data=[], lines=[], timer;
+const framed=self!==top, canBle=!!navigator.bluetooth&&!framed;
+const fmt=b=>psi?(b*PSI).toFixed(1):b.toFixed(2).replace('.',',');
+const log=s=>{lines.push(new Date().toLocaleTimeString('pt-BR')+'  '+s);if(lines.length>300)lines.shift();$('log').textContent=lines.join('\n')};
+const say=s=>$('msg').textContent=s;
+const state=(t,c='')=>{$('state').textContent=t;$('state').className=c};
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* mostrador */
+const ang=b=>-135+(Math.max(MIN,Math.min(MAX,b))-MIN)/(MAX-MIN)*270;
+const pt=(b,r)=>{const a=(ang(b)-90)*Math.PI/180;return [200+r*Math.cos(a),200+r*Math.sin(a)]};
+const arc=(a,b,r)=>`M${pt(a,r)}A${r} ${r} 0 ${ang(b)-ang(a)>180?1:0} 1 ${pt(b,r)}`;
+const bar=v=>psi?v/PSI:v;
+function drawDial(){
+  let t='';
+  const step=psi?1:.1, big=psi?5:.5, lo=psi?-14:-1, hi=psi?21:1.5;
+  for(let i=0;i<=Math.round((hi-lo)/step);i++){
+    const v=lo+i*step, m=Math.abs(v/big-Math.round(v/big))<.01, p=pt(bar(v),180), q=pt(bar(v),m?158:169);
+    t+=`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#f6f6f4" stroke-width="${m?5:2}"/>`;
+    if(m){const l=pt(bar(v),127);t+=`<text x="${l[0]}" y="${l[1]+8}" font-size="23" font-weight="600">${psi?Math.round(v):String(+v.toFixed(1)).replace('.',',').replace('-','−')}</text>`}
+  }
+  $('dial').innerHTML=`<circle cx="200" cy="200" r="198" fill="#2b2e31"/><circle class="face" cx="200" cy="200" r="191" fill="#191b1d"/>
+  <path d="${arc(limit,MAX,185)}" fill="none" stroke="#ff3b2f" stroke-width="9"/>${t}
+  <text class="dim" x="200" y="128" font-size="17">${psi?'psi':'bar'}</text>
+  <line id="pk" x1="200" y1="20" x2="200" y2="44" stroke="#ff3b2f" stroke-width="4" visibility="hidden"/>
+  <g id="needle"><path d="M194 226L198 42h4L206 226z" fill="#ff3b2f"/></g>
+  <circle cx="200" cy="200" r="21" fill="#0a0a0b" stroke="#3c4043" stroke-width="3"/>
+  <text id="num" x="200" y="350" font-size="62" font-weight="700">–</text>`;
+  $('limv').textContent=fmt(limit)+(psi?' psi':' bar'); $('limit').value=limit;
+  $('unit').textContent=psi?'Usar bar':'Usar psi';
+}
+function drawHist(){
+  const s=$('hist'),w=s.clientWidth||300,h=96,now=Date.now(),y=b=>h-4-(Math.max(MIN,Math.min(MAX,b))-MIN)/(MAX-MIN)*(h-8);
+  const p=data.filter(d=>now-d.t<30000).map(d=>`${(w-(now-d.t)/30000*w).toFixed(1)},${y(d.b).toFixed(1)}`).join(' ');
+  s.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  s.innerHTML=`<line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="#565b5f"/><polyline points="${p}" fill="none" stroke="#ff3b2f" stroke-width="2.5" stroke-linejoin="round"/>`;
+}
+const boost=()=>map==null||baro==null?null:(map-baro)/100;
+function sample(){
+  const b=boost(); if(b==null)return;
+  last=Date.now(); if(peak==null||b>peak)peak=b;
+  data.push({t:last,b,map,baro,rpm}); if(data.length>18000)data.shift();
+}
+function paint(){
+  const fresh=Date.now()-last<2000, b=fresh?boost():null;
+  $('num').textContent=b==null?'–':fmt(b).replace('-','−');
+  document.body.classList.toggle('alert',b!=null&&b>=limit);
+  $('peak').textContent=peak==null?'–':fmt(peak).replace('-','−');
+  $('rpm').textContent=fresh&&rpm!=null?Math.round(rpm):'–';
+  $('map').textContent=fresh&&map!=null?Math.round(map):'–';
+  $('baro').textContent=baro==null?'–':Math.round(baro);
+  $('barol').textContent=baroSrc==='estimada'?'Atm. estimada':'Atm. kPa';
+  if(peak!=null){$('pk').setAttribute('visibility','visible');$('pk').setAttribute('transform',`rotate(${ang(peak)} 200 200)`)}else $('pk').setAttribute('visibility','hidden');
+  if(mode==='live'&&map>=255)say('Leitura no limite de 255 kPa: a pressão real pode ser maior.');
+  drawHist();
+}
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function frame(){
+  const b=Date.now()-last<2000?boost():null, target=b??(mode==='off'?0:shown);
+  shown+=(target-shown)*(calm?1:.22);
+  $('needle').setAttribute('transform',`rotate(${ang(shown)} 200 200)`);
+  requestAnimationFrame(frame);
+}
+function clear(){map=baro=rpm=peak=null;baroSrc='';data=[];last=0}
+
+/* demonstração */
+function stopDemo(){clearInterval(timer);if(mode==='demo'){mode='off';clear();state('Desconectado')}$('demo').textContent='Demonstração'}
+function startDemo(){
+  clear();mode='demo';baro=100;state('Demonstração','demo');$('demo').textContent='Parar demonstração';
+  say('Valores simulados, não são do seu carro.');
+  const t0=Date.now();
+  timer=setInterval(()=>{const t=((Date.now()-t0)/1000+4)%14, k=t<3?0:t<8?Math.min(1,(t-3)/1.6):t<9?1-(t-8):0;
+    map=Math.round(35+k*152+Math.sin(t*9)*1.5);rpm=t<3?830:t<8?1500+(t-3)*760:Math.max(830,5300-(t-8)*1300);sample()},100);
+}
+
+/* ELM327 por Bluetooth LE. Só comandos AT e serviço 01 (leitura). */
+const uu=s=>`0000${s}-0000-1000-8000-00805f9b34fb`;
+const SERV=[uu('fff0'),uu('ffe0'),uu('18f0'),uu('ffb0'),'e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+let dev,tx,buf='',done=null,want=false,run=0;
+const onData=e=>{const v=e.target.value;buf+=new TextDecoder().decode(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)).replace(/\0/g,'');if(buf.includes('>')&&done){const r=buf.slice(0,buf.indexOf('>'));buf='';done(r)}};
+async function cmd(c,ms=2500,quiet){
+  if(!/^(AT|01)/.test(c))throw Error('Comando não permitido');
+  buf='';
+  const reply=new Promise((ok,no)=>{const t=setTimeout(()=>{done=null;no(Error('Sem resposta a '+c))},ms);done=r=>{clearTimeout(t);done=null;ok(r.trim())}});
+  reply.catch(()=>{});
+  const b=new TextEncoder().encode(c+'\r'),p=tx.properties||{};
+  if(p.write&&tx.writeValueWithResponse)await tx.writeValueWithResponse(b);
+  else if(p.writeWithoutResponse&&tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(b);
+  else await tx.writeValue(b);
+  const r=await reply; if(!quiet)log(c+' → '+r.replace(/\s+/g,' ')); return r;
+}
+function parse(r,pid,n){
+  for(const l of r.toUpperCase().split(/[\r\n]+/)){const h=l.replace(/\s/g,''),i=h.indexOf('41'+pid);
+    if(i>=0){const x=h.slice(i+4,i+4+n*2);if(x.length===n*2&&/^[0-9A-F]+$/.test(x))return parseInt(x,16)}}
+  return null;
+}
+const pid=async(p,n,ms,quiet)=>parse(await cmd('01'+p,ms,quiet),p,n);
+async function open(){
+  state('Conectando…');
+  const g=await dev.gatt.connect(), ss=await g.getPrimaryServices();
+  for(const s of ss){
+    log('Serviço '+s.uuid);
+    const cs=await s.getCharacteristics(), rx=cs.filter(c=>c.properties.notify||c.properties.indicate), wr=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+    for(const n of rx)for(const w of wr){
+      try{log('Testando '+n.uuid.slice(0,8)+' / '+w.uuid.slice(0,8));
+        n.addEventListener('characteristicvaluechanged',onData);await n.startNotifications();tx=w;
+        await cmd('ATZ',3500);return;
+      }catch(e){log(e.message);n.removeEventListener('characteristicvaluechanged',onData);try{await n.stopNotifications()}catch{}}
+    }
+  }
+  throw Error('O aparelho conectou, mas não respondeu como ELM327.');
+}
+async function setup(){
+  for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1'])await cmd(c);
+  await cmd('ATSP6');await cmd('ATSH7E0');
+  let ok=false; try{ok=/4100/.test((await cmd('0100',6000)).replace(/\s/g,''))}catch(e){log(e.message)}
+  if(!ok){log('Tentando protocolo automático');await cmd('ATD');for(const c of ['ATE0','ATL0','ATS0','ATH0','ATSP0'])await cmd(c);
+    ok=/4100/.test((await cmd('0100',15000)).replace(/\s/g,''))}
+  if(!ok)throw Error('O adaptador respondeu, mas o carro não. Ligue a ignição.');
+  const m=await pid('0B',1); if(m==null)throw Error('A central não informou a pressão do coletor (PID 0B).');
+  const b=await pid('33',1), r=await pid('0C',2);
+  if(b>=50&&b<=110){baro=b;baroSrc='lida'}
+  else if(r===0&&m>=50&&m<=110){baro=m;baroSrc='lida';log('Atmosfera tirada do coletor com motor parado')}
+  else if(baroSrc!=='lida'){baro=100;baroSrc='estimada';say('Atmosfera estimada. Conecte com a ignição ligada e o motor parado para medir.')}
+}
+async function poll(id){
+  let i=0,bad=0;
+  while(want&&id===run){
+    try{const m=await pid('0B',1,1500,true);
+      if(m==null){if(++bad>8)throw Error('A central parou de responder.')}else{bad=0;map=m;sample()}
+      if(++i%5===0){const r=await pid('0C',2,1500,true);if(r!=null)rpm=r/4}
+      if(i%300===0&&baroSrc==='lida'){const b=await pid('33',1,1500,true);if(b>=50&&b<=110)baro=b}
+    }catch(e){if(!dev.gatt.connected||++bad>8)throw e;log(e.message);await pause(150)}
+  }
+}
+async function session(){
+  const id=++run; let wait=1000, tries=0;
+  while(want&&id===run){
+    try{await open();await setup();if(!want)break;mode='live';state('Ao vivo','live');if(baroSrc==='lida')say('');wait=1000;tries=0;await poll(id)}
+    catch(e){log('Erro: '+e.message);if(!want)break;mode='wait';say(e.message);try{dev.gatt.disconnect()}catch{}
+      if(++tries>=6){want=false;say(e.message+' Toque em Conectar para tentar de novo.');break}
+      state('Reconectando…');await pause(wait);wait=Math.min(wait*2,10000)}
+  }
+  if(id===run)idle();
+}
+function idle(){mode='off';state('Desconectado');$('connect').textContent='Conectar';$('demo').disabled=false}
+let lock;const awake=async()=>{try{if(want&&!document.hidden)lock=await navigator.wakeLock.request('screen')}catch{}};
+$('connect').onclick=async()=>{
+  if(want){want=false;run++;try{dev.gatt.disconnect()}catch{}try{lock?.release()}catch{}idle();say('');return}
+  if(!canBle){say(framed?'Aqui só funciona a demonstração. Para ler o carro, abra o endereço da página direto no Bluefy.':'Este navegador não acessa o Bluetooth. No iPhone, abra esta página no app Bluefy.');return}
+  try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERV})}
+  catch(e){log('Seleção: '+e.message);say('Nenhum adaptador selecionado.');return}
+  stopDemo();clear();say('');log('Aparelho '+(dev.name||'sem nome'));want=true;$('connect').textContent='Desconectar';$('demo').disabled=true;awake();session();
+};
+document.addEventListener('visibilitychange',awake);
+$('demo').onclick=()=>{if(mode==='demo'){stopDemo();say('')}else startDemo()};
+$('reset').onclick=()=>{peak=null;paint()};
+$('unit').onclick=()=>{psi=!psi;save('unit',psi?'psi':'bar');drawDial();paint()};
+$('limit').oninput=e=>{limit=+e.target.value;save('limit',limit);drawDial();paint()};
+const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);say(ok)}catch{say('Não foi possível copiar neste navegador.')}};
+$('copy').onclick=()=>data.length?copy('hora;turbo_bar;coletor_kpa;atmosfera_kpa;rpm'+(mode==='demo'?';SIMULADO':'')+'\n'+data.map(d=>[new Date(d.t).toLocaleTimeString('pt-BR')+','+String(d.t%1000).padStart(3,'0'),d.b.toFixed(2).replace('.',','),d.map,d.baro,d.rpm==null?'':Math.round(d.rpm)].join(';')).join('\n'),'Registro copiado. Cole no Notas ou numa planilha.'):say('Ainda não há leituras.');
+$('copylog').onclick=()=>copy(lines.join('\n'),'Diagnóstico copiado.');
+drawDial();setInterval(paint,100);frame();
+log(canBle?'Bluetooth disponível no navegador':'Bluetooth indisponível nesta página');
+if(canBle)say('Ligue a ignição e toque em Conectar.');else startDemo();
+}
+</script>
+</body>
+</html>
