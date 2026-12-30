@@ -34,7 +34,7 @@ h1{font-size:19px;margin:0}
 .hub{position:absolute;inset:42.5%;border-radius:50%;background:radial-gradient(circle at 40% 32%,#3a3a3a,#0c0c0c 70%)}
 .va{position:absolute;left:0;right:0;top:75%;text-align:center;font-size:1.25em;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 .35em #fff8}
 .ga.hot .va{color:#ff5b4c;text-shadow:0 0 .4em #ff2a1c}
-.un{position:absolute;left:0;right:0;top:59.5%;text-align:center;font-size:max(.62em,11px);line-height:1.1;color:#d0d0cc}
+.un{position:absolute;left:0;right:0;top:57.5%;text-align:center;font-size:max(.62em,11px);line-height:1.1;color:#d0d0cc}
 #dash.full{position:fixed;left:0;top:0;z-index:9;padding:0}
 #msg{margin:0;min-height:1.45em;text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap}
@@ -91,12 +91,12 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* mostradores: o fundo com brilho é desenhado uma vez; só o ponteiro se move */
 const G=[
- {k:'wat',a:'w',t:'água °C',lo:50,hi:130,maj:20,sub:4,d:0,red:[[110,130]]},
- {k:'iat',a:'i',t:'admissão °C',lo:0,hi:80,maj:20,sub:4,d:0,red:[]},
+ {k:'wat',a:'w',t:'água',lo:50,hi:130,maj:20,sub:4,d:0,red:[[110,130]]},
+ {k:'iat',a:'i',t:'ar adm.',lo:0,hi:80,maj:20,sub:4,d:0,red:[]},
  {k:'spd',a:'s',t:'km/h',lo:0,hi:240,maj:40,sub:4,d:0,red:[],big:1},
  {k:'tur',a:'b',t:'turbo bar',lo:-1,hi:1.5,maj:.5,sub:5,d:2,red:[],big:1},
  {k:'lam',a:'l',t:'lambda',lo:.6,hi:1.4,maj:.2,sub:4,d:2,red:[]},
- {k:'bat',a:'v',t:'bateria V',lo:10,hi:16,maj:2,sub:4,d:1,red:[[10,11.5],[15,16]]}];
+ {k:'bat',a:'v',t:'volts',lo:10,hi:16,maj:2,sub:4,d:1,red:[[10,11.5],[15,16]]}];
 for(const g of G){const e=document.createElement('div');e.className='ga';e.style.gridArea=g.a;e.innerHTML='<canvas></canvas><div class="nd"></div><div class="hub"></div><div class="va">–</div><div class="un"></div>';$('dash').append(e);g.e=e;[g.c,g.n,,g.v,g.u]=e.children;g.pos=-135}
 $('leds').innerHTML='<i></i>'.repeat(12);
 const num=(x,d)=>x.toFixed(d).replace('.',',').replace('-','−');
@@ -120,7 +120,7 @@ function drawDial(g){
     x.strokeStyle=m?'#ff3a2a':'#c9c9c5';glow(m?'#ff2a1c':'#fff',m?6:2);x.lineWidth=R*(m?.034:.013);
     x.beginPath();x.moveTo(c*R*.9,y*R*.9);x.lineTo(c*R*(m?.77:.82),y*R*(m?.77:.82));x.stroke();
     if(m){x.fillStyle='#fff';glow('rgba(255,244,232,.9)',7);const t=num(v,g.maj%1?1:0).replace(/,0$/,'');x.fillText(t,c*R*.61,y*R*.61)}}
-  g.u.textContent=g.k==='lam'&&lamAsk?'lambda pedida':g.t;
+  g.u.textContent=g.k==='lam'&&lamAsk?'λ pedida':g.t;
 }
 function units(){const g=G[3];Object.assign(g,psi?{lo:-15,hi:25,maj:10,sub:5,d:1,t:'turbo psi'}:{lo:-1,hi:1.5,maj:.5,sub:5,d:2,t:'turbo bar'});
   $('limv').textContent=num(psi?limit*PSI:limit,psi?1:2)+(psi?' psi':' bar');$('limit').value=limit;$('shift').value=shift;$('shiftv').textContent=shift.toLocaleString('pt-BR')+' rpm';
