@@ -80,14 +80,16 @@ const num=(x,d)=>x.toFixed(d).replace('.',',').replace('-','−');
 const boost=()=>{const m=get('map');return m==null||baro==null?null:(m-baro)/100};
 /* arco: curva de Bézier dividida em partes iguais */
 function curve(P,flat){
-  const L=[];let d=0,o;
-  for(let i=0;i<=400;i++){const t=i/400,u=1-t,b=[u*u*u,3*u*u*t,3*u*t*t,t*t*t],c=[-3*u*u,3*u*u-6*u*t,6*u*t-3*t*t,3*t*t];
-    const q=k=>b.reduce((a,v,j)=>a+v*P[j][k],0),z=k=>c.reduce((a,v,j)=>a+v*P[j][k],0),x=q(0),y=q(1),n=Math.hypot(z(0),z(1));
-    d+=o?(flat?Math.abs(y-o.y):Math.hypot(x-o.x,y-o.y)):0;L.push(o={x,y,d,nx:flat?-1:z(1)/n,ny:flat?0:-z(0)/n})}
+  const L=[];let d=0,o;/* flat: lado externo, -1 esquerda, 1 direita */
+  for(let i=0;i<=400;i++){const t=i/400,u=1-t,b=[u*u*u,3*u*u*t,3*u*t*t,t*t*t];
+    const q=k=>b.reduce((a,v,j)=>a+v*P[j][k],0),x=q(0),y=q(1);
+    d+=o?Math.abs(y-o.y):0;L.push(o={x,y,d,nx:flat,ny:0})}
   return u=>{const e=u*d;let i=L.findIndex(p=>p.d>=e);return L[i<0?400:i]};
 }
-const TUR={at:curve([[66,300],[70,150],[135,75],[222,20]],true),w:u=>46+u*14,n:46,lo:-1,hi:1.5};
-const REV={at:curve([[34,300],[84,95],[165,-20],[246,112]]),w:()=>46,n:52,lo:0,hi:6500};
+const ARC=[[66,300],[70,150],[135,75],[222,20]];
+const TUR={at:curve(ARC,-1),w:u=>46+u*14,n:46,lo:-1,hi:1.5};
+/* mesmo arco do turbo, espelhado */
+const REV={at:curve(ARC.map(([x,y])=>[290-x,y]),1),w:TUR.w,n:46,lo:0,hi:6500};
 const edge=(g,u,s)=>{const p=g.at(u),h=g.w(u)/2*s;return [p.x+p.nx*h,p.y+p.ny*h]};
 function segs(x,g,a,b){for(let i=a;i<b;i++){const u=i/g.n,v=(i+.72)/g.n,q=[edge(g,u,1),edge(g,v,1),edge(g,v,-1),edge(g,u,-1)];x.moveTo(...q[0]);q.slice(1).forEach(k=>x.lineTo(...k));x.closePath()}}
 const nseg=(g,v)=>v==null?0:Math.max(0,Math.min(g.n,Math.round((v-g.lo)/(g.hi-g.lo)*g.n)));
@@ -111,34 +113,36 @@ const fill=(x,c,blur,f)=>{x.beginPath();x.fillStyle=c;f();if(blur){x.shadowColor
 const haze=(x,X,Y,rx,ry,a)=>{x.save();x.shadowBlur=0;x.translate(X,Y);x.scale(1,ry/rx);const g=x.createRadialGradient(0,0,0,0,0,rx);g.addColorStop(0,`rgba(255,36,20,${a})`);g.addColorStop(.5,`rgba(255,30,16,${a*.38})`);g.addColorStop(1,'rgba(255,20,10,0)');x.fillStyle=g;x.fillRect(-rx,-rx,rx*2,rx*2);x.restore()};
 const text=(x,t,X,Y,z,al='center',c=W)=>{x.font=`700 ${z}px ${F}`;x.textAlign=al;x.textBaseline='middle';x.fillStyle=c;x.shadowColor=HALO;x.shadowBlur=glow*11;x.fillText(t,X,Y);x.shadowBlur=glow*5;x.fillText(t,X,Y)};
 let glow=1,view=null,key='';
-const arrow=(x)=>{[[24,4],[46,30],[34,30],[34,56],[14,56],[14,30],[2,30]].forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.closePath()};
+const arrow=(x)=>{[[260,4],[282,30],[270,30],[270,56],[250,56],[250,30],[238,30]].forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.closePath()};
 /* posições: [x, y, escala] de cada bloco */
-const WIDE={w:1014,h:372,tur:[22,34,1],mid:[318,40,1],rev:[722,34,1]}, TALL={w:594,h:706,tur:[20,14,1],mid:[26,388,1.434],rev:[304,14,1]};
+const WIDE={w:1014,h:372,tur:[22,34,1],mid:[318,40,1],rev:[702,34,1]}, TALL={w:594,h:706,tur:[20,14,1],mid:[26,388,1.434],rev:[284,14,1]};
 const inBlock=(x,b,f)=>{x.save();x.translate(b[0],b[1]);x.scale(b[2],b[2]);f();x.restore()};
 const CELLS=[{k:'wat',t:'ÁGUA °C',X:0,Y:0,d:0,n:3,hot:v=>v>=105},{k:'iat',t:'AR ADM. °C',X:236,Y:0,d:0,n:3,hot:()=>false},{k:'lam',t:'LAMBDA',X:0,Y:116,d:2,n:3,hot:()=>false},{k:'bat',t:'VOLTS',X:236,Y:116,d:1,n:3,hot:v=>v<11.8||v>15}];
 const LAM={lo:.7,hi:1.3,n:22,x:160,w:44,y:4,h:166};
 const lamSeg=(x,a,b)=>{const s=LAM.h/LAM.n;for(let i=a;i<b;i++)x.rect(LAM.x,LAM.y+LAM.h-(i+1)*s+s*.28,LAM.w,s*.72)};
 function prep(c){const q=Math.min(2.5,devicePixelRatio||1),x=c.getContext('2d');c.width=view.W*q;c.height=view.H*q;c.style.width=view.W+'px';c.style.height=view.H+'px';x.setTransform(q*view.s,0,0,q*view.s,q*view.ox,q*view.oy);glow=q*view.s;return x}
+/* traço e número ao lado do arco; s=1 externo, s=-1 interno */
+function mark(x,g,u,s,t){const e=edge(g,u,s),k=g.at(u).nx*s,o=s<0?11:4;x.beginPath();x.shadowBlur=0;x.strokeStyle=W;x.lineWidth=t?3:1.5;x.moveTo(e[0]+k*o,e[1]);x.lineTo(e[0]+k*(o+(t?9:5)),e[1]);x.stroke();if(t)text(x,t,e[0]+k*(o+13),e[1],16,k<0?'right':'left')}
 function drawBase(){
   const x=prep($('base')),v=view.v;
   inBlock(x,v.tur,()=>haze(x,135,170,190,210,.3));inBlock(x,v.rev,()=>haze(x,145,165,190,210,.3));inBlock(x,v.mid,()=>haze(x,189,98,260,170,.26));
   inBlock(x,v.tur,()=>{
     fill(x,OFF,0,()=>segs(x,TUR,0,TUR.n));
-    const at=(b,s,o,t,al)=>{const u=(b-TUR.lo)/(TUR.hi-TUR.lo),e=edge(TUR,u,s);x.beginPath();x.strokeStyle=W;x.lineWidth=t?3:1.5;const g=s<0?11:4;x.moveTo(e[0]-s*g,e[1]);x.lineTo(e[0]-s*(g+(t?9:5)),e[1]);x.stroke();if(t)text(x,t,e[0]-s*(g+13),e[1],16,al)};
+    const at=(b,s,o,t)=>mark(x,TUR,(b-TUR.lo)/(TUR.hi-TUR.lo),s,t);
     x.shadowBlur=0;
     /* nx = -1: o lado +1 fica à esquerda */
-    for(let i=0;i<=25;i++){const b=-1+i/10;at(b,1,0,i%5?'':num(b,1).replace(',0',''),'right')}
-    for(let p=-10;p<=20;p+=5)at(p/PSI,-1,0,p%10||p<0?'':String(p),'left');
+    for(let i=0;i<=25;i++){const b=-1+i/10;at(b,1,0,i%5?'':num(b,1).replace(',0',''))}
+    for(let p=-10;p<=20;p+=5)at(p/PSI,-1,0,p%10||p<0?'':String(p));
     text(x,'BAR',24,12,15,'left');text(x,'PSI',132,214,15,'left');
     zone(x,TUR,limit,1);
     fill(x,GHOST,0,()=>digits(x,'8888',120,236,54,4));text(x,'TURBO '+(psi?'PSI':'BAR'),196,305,15);
   });
   inBlock(x,v.rev,()=>{
     fill(x,OFF,0,()=>segs(x,REV,0,REV.n));
-    for(let k=0;k<=13;k++){const u=k*500/REV.hi,a=edge(REV,u,1),p=REV.at(u),m=k%2===0,q=o=>[a[0]+p.nx*o,a[1]+p.ny*o];
-      x.beginPath();x.strokeStyle=W;x.lineWidth=m?3:1.5;x.moveTo(...q(5));x.lineTo(...q(m?13:9));x.stroke();if(m)text(x,String(k*5),...q(25),16)}
+    for(let k=0;k<=26;k++)mark(x,REV,k*250/REV.hi,1,k%4?'':String(k*2.5));
+    for(let k=0;k<=13;k++)mark(x,REV,k*500/REV.hi,-1,'');
     zone(x,REV,shift,1);
-    fill(x,GHOST,0,()=>digits(x,'88',146,206,68,2));text(x,'RPM ×100',192,296,15);
+    fill(x,GHOST,0,()=>digits(x,'88',54,222,68,2));text(x,'RPM ×100',100,305,15);
     x.beginPath();x.lineWidth=2.5;x.strokeStyle='#5a5a5a';x.shadowBlur=0;arrow(x);x.stroke();
   });
   inBlock(x,v.mid,()=>{
@@ -160,8 +164,8 @@ function drawLive(){
   if(k===key||key&&performance.now()-drawn<32)return;key=k;drawn=performance.now();
   const c=$('live'),x=c.getContext('2d');x.save();x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);x.restore();
   inBlock(x,view.v.tur,()=>{fill(x,over?W:RED,glow*7,()=>segs(x,TUR,0,n[0]));fill(x,over?RED:W,glow*6,()=>digits(x,txt.tur||'',120,236,54,4))});
-  inBlock(x,view.v.rev,()=>{fill(x,up?W:RED,glow*7,()=>segs(x,REV,0,n[1]));fill(x,up?RED:W,glow*6,()=>digits(x,txt.rpm||'',146,206,68,2));
-    if(up){fill(x,RED,glow*14,()=>arrow(x));text(x,'TROQUE',0,72,14,'left')}});
+  inBlock(x,view.v.rev,()=>{fill(x,up?W:RED,glow*7,()=>segs(x,REV,0,n[1]));fill(x,up?RED:W,glow*6,()=>digits(x,txt.rpm||'',54,222,68,2));
+    if(up){fill(x,RED,glow*14,()=>arrow(x));text(x,'TROQUE',288,72,14,'right')}});
   inBlock(x,view.v.mid,()=>{fill(x,RED,glow*6,()=>lamSeg(x,0,n[2]));
     for(const c of CELLS){const v=get(c.k),h=v!=null&&c.hot(v);fill(x,h?RED:W,glow*5,()=>digits(x,txt[c.k]||'',c.X+31,c.Y+14,47,3));if(h)fill(x,RED,glow*6,()=>x.rect(c.X+9,c.Y+14,13,47))}});
   if(up){x.save();x.setTransform(1,0,0,1,0,0);x.strokeStyle=RED;x.lineWidth=c.width*.022;x.strokeRect(0,0,c.width,c.height);x.restore()}
