@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gauge de turbo</title>
-<meta name="claude:search" content="Manômetro de pressão do turbo para celular, ligado a um adaptador OBD2 ELM327 por Bluetooth LE. Mostra pressão, pico, rotação e histórico num mostrador preto com ponteiro vermelho, com alerta ajustável e modo de demonstração. Também explora o carro: lista sensores, falhas e módulos que respondem. Também conhecido como boost gauge.">
+<title>Painel do up! TSI</title>
+<meta name="claude:search" content="Painel de carro no estilo dos anos 90 para celular, ligado a um adaptador OBD2 ELM327 por Bluetooth LE. Mostra velocidade, turbo, lambda, bateria, temperaturas e shift light em mostradores pretos com números brancos e ponteiros vermelhos, em pé ou deitado. Também explora sensores e falhas do carro. Conhecido como boost gauge ou dashboard OBD.">
 <style>
-:root{--bg:#101112;--dial:#191b1d;--ink:#f6f6f4;--dim:#a3a7aa;--line:#34383b;--red:#ff3b2f}
+:root{--bg:#060606;--dial:#161616;--ink:#f6f6f4;--dim:#a3a7aa;--line:#34383b;--red:#ff2a1c}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.45 "Avenir Next","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
 main{max-width:1080px;margin:auto;padding:14px 16px 32px;display:grid;gap:16px}
@@ -15,10 +15,27 @@ h1{font-size:19px;margin:0}
 #state{font-size:14px;color:var(--dim);text-align:right}
 #state.live{color:var(--ink);font-weight:600}
 #state.demo{background:var(--ink);color:#111;padding:3px 10px;border-radius:4px;font-weight:700}
-#dial{display:block;width:100%;max-width:min(520px,82vh);margin:auto}
-#dial text{fill:var(--ink);text-anchor:middle;font-family:inherit;font-variant-numeric:tabular-nums}
-#dial .dim{fill:var(--dim)}
-body.alert #dial .face{fill:#8d120b}
+#dash{position:relative;display:grid;gap:6px;justify-content:center;align-content:center;background:var(--bg)}
+#top{grid-area:t;display:flex;align-items:center;gap:10px;height:44px}
+#rev{font-size:25px;font-weight:700;width:3.2em;text-align:right;font-variant-numeric:tabular-nums;text-shadow:0 0 9px #fff6}
+#leds{flex:1;display:flex;gap:5px;height:18px}
+#leds i{flex:1;border-radius:3px;background:#2a0906}
+#leds i.on{background:var(--red);box-shadow:0 0 9px #ff2a1caa}
+#leds.shift i{background:#ff5140;box-shadow:0 0 18px 4px #ff2a1c}
+#dstate{font-size:13px;font-weight:700;display:none}#exit{display:none}
+#dash.full #exit,#dash.wide #dstate:not(:empty){display:block}
+.ga{position:relative;border-radius:50%;overflow:hidden}
+.ga canvas{position:absolute;inset:0;width:100%;height:100%}
+.nd,.hub,.va{z-index:1}
+.nd{position:absolute;inset:0;will-change:transform}
+.nd::before,.nd::after{content:"";position:absolute;left:50%;bottom:42%;height:46%;transform:translateX(-50%)}
+.nd::before{width:.62em;border-radius:.3em;background:#ff2a1c3d}
+.nd::after{width:.22em;border-radius:.11em;background:#ff3a2a}
+.hub{position:absolute;inset:42.5%;border-radius:50%;background:radial-gradient(circle at 40% 32%,#3a3a3a,#0c0c0c 70%)}
+.va{position:absolute;left:0;right:0;top:75%;text-align:center;font-size:1.25em;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 .35em #fff8}
+.ga.hot .va{color:#ff5b4c;text-shadow:0 0 .4em #ff2a1c}
+.un{position:absolute;left:0;right:0;top:59.5%;text-align:center;font-size:max(.62em,11px);line-height:1.1;color:#d0d0cc}
+#dash.full{position:fixed;left:0;top:0;z-index:9;padding:0}
 #msg{margin:0;min-height:1.45em;text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row button{flex:1 1 120px}
@@ -40,18 +57,20 @@ h2{font-size:17px;margin:18px 0 4px}
 #rep b{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #rep{margin-bottom:12px}
 pre{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#000;padding:12px;margin:0 0 10px}
-@media(orientation:landscape) and (min-width:640px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}header{grid-column:1/-1}.g{grid-row:2/span 6}}
+@media(orientation:landscape) and (max-height:520px){header{display:none}main{padding-top:0}}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Pressão do turbo</h1><span id="state" role="status">Desconectado</span></header>
-<div class="g"><svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Manômetro do turbo"></svg><p id="msg"></p></div>
-<div class="row"><button id="connect" class="main">Conectar</button><button id="demo">Demonstração</button></div>
-<dl><div><dt>Pico</dt><dd id="peak">–</dd></div><div><dt>Rotação</dt><dd id="rpm">–</dd></div><div><dt>Coletor kPa</dt><dd id="map">–</dd></div><div><dt id="barol">Atm. kPa</dt><dd id="baro">–</dd></div></dl>
-<div><svg id="hist" role="img" aria-label="Pressão nos últimos 30 segundos"></svg><p class="cap">Últimos 30 segundos. A linha horizontal é 0.</p></div>
-<div class="row"><button id="reset">Zerar pico</button><button id="unit">Usar psi</button><button id="copy">Copiar registro</button></div>
-<div><label for="limit"><span>Alerta acima de</span><output id="limv" for="limit"></output></label><input id="limit" type="range" min="0.5" max="1.5" step="0.05"></div>
+<header><h1>Painel</h1><span id="state" role="status">Desconectado</span></header>
+<section id="dash" aria-label="Painel"><div id="top"><span id="rev">–</span><div id="leds" role="img" aria-label="Shift light"></div><span id="dstate"></span><button id="exit">Sair</button></div></section>
+<p id="msg"></p>
+<div class="row"><button id="connect" class="main">Conectar</button><button id="full">Virar de lado</button><button id="demo">Demonstração</button></div>
+<dl><div><dt>Pico turbo</dt><dd id="peak">–</dd></div><div><dt>Pico rpm</dt><dd id="rpm">–</dd></div><div><dt>Coletor kPa</dt><dd id="map">–</dd></div><div><dt id="barol">Atm. kPa</dt><dd id="baro">–</dd></div></dl>
+<div><svg id="hist" role="img" aria-label="Pressão nos últimos 30 segundos"></svg><p class="cap">Turbo nos últimos 30 segundos. A linha horizontal é 0.</p></div>
+<div class="row"><button id="reset">Zerar picos</button><button id="unit">Usar psi</button><button id="copy">Copiar registro</button></div>
+<div><label for="shift"><span>Shift light em</span><output id="shiftv" for="shift"></output></label><input id="shift" type="range" min="3000" max="6500" step="100"></div>
+<div><label for="limit"><span>Alerta do turbo acima de</span><output id="limv" for="limit"></output></label><input id="limit" type="range" min="0.5" max="1.5" step="0.05"></div>
 <section><button id="scan" style="width:100%">Explorar meu carro</button><p class="cap" id="scanmsg" style="margin:6px 0">Com o carro parado. Só lê dados, e o gauge pausa durante a busca.</p><div id="rep"></div><button id="copyrep" hidden>Copiar relatório</button></section>
 <details><summary>Diagnóstico da conexão</summary><pre id="log"></pre><button id="copylog">Copiar diagnóstico</button></details>
 </main>
@@ -60,37 +79,65 @@ pre{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wra
 const $=i=>document.getElementById(i), PSI=14.5038, MIN=-1, MAX=1.5;
 const load=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
-let psi=load('unit','bar')==='psi', limit=+load('limit','1.3')||1.3;
-let mode='off', map=null, baro=null, baroSrc='', rpm=null, peak=null, last=0, shown=MIN, data=[], lines=[], timer;
+let psi=load('unit','bar')==='psi', limit=+load('limit','1.3')||1.3, shift=+load('shift','5600')||5600;
+let mode='off', baro=null, baroSrc='', peak=null, rpk=null, S={}, data=[], lines=[], timer, full=false, lamAsk=false;
+const TTL={map:2000,rpm:2000,spd:4000,lam:4000,iat:12000,wat:12000,bat:12000};
+const set=(k,x)=>{S[k]={x,t:Date.now()}}, get=k=>S[k]&&Date.now()-S[k].t<TTL[k]?S[k].x:null;
 const framed=self!==top, canBle=!!navigator.bluetooth&&!framed;
-const fmt=b=>psi?(b*PSI).toFixed(1):b.toFixed(2).replace('.',',');
 const log=s=>{lines.push(new Date().toLocaleTimeString('pt-BR')+'  '+s);if(lines.length>300)lines.shift();$('log').textContent=lines.join('\n')};
 const say=s=>$('msg').textContent=s;
-const state=(t,c='')=>{$('state').textContent=t;$('state').className=c};
+const state=(t,c='')=>{$('state').textContent=t;$('state').className=c;$('dstate').textContent=mode==='live'?'':t};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
-/* mostrador */
-const ang=b=>-135+(Math.max(MIN,Math.min(MAX,b))-MIN)/(MAX-MIN)*270;
-const pt=(b,r)=>{const a=(ang(b)-90)*Math.PI/180;return [200+r*Math.cos(a),200+r*Math.sin(a)]};
-const arc=(a,b,r)=>`M${pt(a,r)}A${r} ${r} 0 ${ang(b)-ang(a)>180?1:0} 1 ${pt(b,r)}`;
-const bar=v=>psi?v/PSI:v;
-function drawDial(){
-  let t='';
-  const step=psi?1:.1, big=psi?5:.5, lo=psi?-14:-1, hi=psi?21:1.5;
-  for(let i=0;i<=Math.round((hi-lo)/step);i++){
-    const v=lo+i*step, m=Math.abs(v/big-Math.round(v/big))<.01, p=pt(bar(v),180), q=pt(bar(v),m?158:169);
-    t+=`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#f6f6f4" stroke-width="${m?5:2}"/>`;
-    if(m){const l=pt(bar(v),127);t+=`<text x="${l[0]}" y="${l[1]+8}" font-size="23" font-weight="600">${psi?Math.round(v):String(+v.toFixed(1)).replace('.',',').replace('-','−')}</text>`}
-  }
-  $('dial').innerHTML=`<circle cx="200" cy="200" r="198" fill="#2b2e31"/><circle class="face" cx="200" cy="200" r="191" fill="#191b1d"/>
-  <path d="${arc(limit,MAX,185)}" fill="none" stroke="#ff3b2f" stroke-width="9"/>${t}
-  <text class="dim" x="200" y="128" font-size="17">${psi?'psi':'bar'}</text>
-  <line id="pk" x1="200" y1="20" x2="200" y2="44" stroke="#ff3b2f" stroke-width="4" visibility="hidden"/>
-  <g id="needle"><path d="M194 226L198 42h4L206 226z" fill="#ff3b2f"/></g>
-  <circle cx="200" cy="200" r="21" fill="#0a0a0b" stroke="#3c4043" stroke-width="3"/>
-  <text id="num" x="200" y="350" font-size="62" font-weight="700">–</text>`;
-  $('limv').textContent=fmt(limit)+(psi?' psi':' bar'); $('limit').value=limit;
-  $('unit').textContent=psi?'Usar bar':'Usar psi';
+/* mostradores: o fundo com brilho é desenhado uma vez; só o ponteiro se move */
+const G=[
+ {k:'wat',a:'w',t:'água °C',lo:50,hi:130,maj:20,sub:4,d:0,red:[[110,130]]},
+ {k:'iat',a:'i',t:'admissão °C',lo:0,hi:80,maj:20,sub:4,d:0,red:[]},
+ {k:'spd',a:'s',t:'km/h',lo:0,hi:240,maj:40,sub:4,d:0,red:[],big:1},
+ {k:'tur',a:'b',t:'turbo bar',lo:-1,hi:1.5,maj:.5,sub:5,d:2,red:[],big:1},
+ {k:'lam',a:'l',t:'lambda',lo:.6,hi:1.4,maj:.2,sub:4,d:2,red:[]},
+ {k:'bat',a:'v',t:'bateria V',lo:10,hi:16,maj:2,sub:4,d:1,red:[[10,11.5],[15,16]]}];
+for(const g of G){const e=document.createElement('div');e.className='ga';e.style.gridArea=g.a;e.innerHTML='<canvas></canvas><div class="nd"></div><div class="hub"></div><div class="va">–</div><div class="un"></div>';$('dash').append(e);g.e=e;[g.c,g.n,,g.v,g.u]=e.children;g.pos=-135}
+$('leds').innerHTML='<i></i>'.repeat(12);
+const num=(x,d)=>x.toFixed(d).replace('.',',').replace('-','−');
+const boost=()=>{const m=get('map');return m==null||baro==null?null:(m-baro)/100};
+const value=g=>{if(g.k!=='tur')return get(g.k);const b=boost();return b==null?null:psi?b*PSI:b};
+function drawDial(g){
+  const w=g.size,q=Math.min(3,devicePixelRatio||1),x=g.c.getContext('2d'),R=w/2;if(!w)return;
+  g.c.width=g.c.height=Math.round(w*q);x.scale(q,q);x.translate(R,R);
+  const an=v=>((v-g.lo)/(g.hi-g.lo)*270-225)*Math.PI/180;g.an=an;
+  let f=x.createLinearGradient(0,-R,0,R);f.addColorStop(0,'#4a4a4a');f.addColorStop(.5,'#1b1b1b');f.addColorStop(1,'#333');
+  x.fillStyle=f;x.beginPath();x.arc(0,0,R-1,0,7);x.fill();
+  f=x.createRadialGradient(0,0,R*.1,0,0,R*.95);f.addColorStop(0,'#1d1312');f.addColorStop(.7,'#100b0b');f.addColorStop(1,'#050505');
+  x.fillStyle=f;x.beginPath();x.arc(0,0,R*.955,0,7);x.fill();
+  const glow=(c,b)=>{x.shadowColor=c;x.shadowBlur=b*q*w/170};
+  x.strokeStyle='#ff2a1c';glow('#ff2a1c',6);x.lineWidth=R*.045;
+  const red=g.k==='tur'?[[psi?limit*PSI:limit,g.hi]]:g.red;
+  for(const [a,b] of red){x.beginPath();x.arc(0,0,R*.9,an(a),an(b));x.stroke()}
+  const n=Math.round((g.hi-g.lo)/g.maj),fs=w*(g.big?.082:.1);
+  x.textAlign='center';x.textBaseline='middle';x.font='600 '+fs+'px "Helvetica Neue",Arial,sans-serif';
+  for(let i=0;i<=n*g.sub;i++){const v=g.lo+i*g.maj/g.sub,m=i%g.sub===0,a=an(v),c=Math.cos(a),y=Math.sin(a);
+    x.strokeStyle=m?'#ff3a2a':'#c9c9c5';glow(m?'#ff2a1c':'#fff',m?6:2);x.lineWidth=R*(m?.034:.013);
+    x.beginPath();x.moveTo(c*R*.9,y*R*.9);x.lineTo(c*R*(m?.77:.82),y*R*(m?.77:.82));x.stroke();
+    if(m){x.fillStyle='#fff';glow('rgba(255,244,232,.9)',7);const t=num(v,g.maj%1?1:0).replace(/,0$/,'');x.fillText(t,c*R*.61,y*R*.61)}}
+  g.u.textContent=g.k==='lam'&&lamAsk?'lambda pedida':g.t;
+}
+function units(){const g=G[3];Object.assign(g,psi?{lo:-15,hi:25,maj:10,sub:5,d:1,t:'turbo psi'}:{lo:-1,hi:1.5,maj:.5,sub:5,d:2,t:'turbo bar'});
+  $('limv').textContent=num(psi?limit*PSI:limit,psi?1:2)+(psi?' psi':' bar');$('limit').value=limit;$('shift').value=shift;$('shiftv').textContent=shift.toLocaleString('pt-BR')+' rpm';
+  $('unit').textContent=psi?'Usar bar':'Usar psi';if(g.size)drawDial(g)}
+function layout(){
+  const D=$('dash'),iw=innerWidth,ih=innerHeight,turn=full&&ih>iw;
+  let W,H;
+  if(full){W=turn?ih:iw;H=turn?iw:ih}else{W=D.parentElement.clientWidth-32;H=iw>ih?Math.max(230,ih-(ih<=520?0:150)):1e4}
+  const wide=full||iw>ih;D.className=(wide?'wide':'')+(full?' full':'');
+  D.style.width=full?W+'px':'';D.style.height=full?H+'px':'';
+  D.style.transform=turn?`translateX(${iw}px) rotate(90deg)`:'';D.style.transformOrigin='0 0';
+  document.body.style.overflow=full?'hidden':'';
+  let L,s;
+  if(wide){const h=H-60;L=Math.floor(Math.min(h,(W-30)*.325));s=Math.floor(Math.min((h-6)/2,(W-30)*.17,L*.62));
+    D.style.gridTemplate=`"t t t t" 44px "w s b l" ${s}px "i s b v" ${s}px / ${s}px ${L}px ${L}px ${s}px`}
+  else{L=s=Math.floor(Math.min(300,(W-8)/2));D.style.gridTemplate=`"t t" 44px "s b" ${L}px "l v" ${s}px "w i" ${s}px / ${L}px ${L}px`}
+  for(const g of G){const z=g.big?L:s;g.size=z;g.e.style.cssText+=`;width:${z}px;height:${z}px;font-size:${z/10}px;align-self:center`;drawDial(g)}
 }
 function drawHist(){
   const s=$('hist'),w=s.clientWidth||300,h=96,now=Date.now(),y=b=>h-4-(Math.max(MIN,Math.min(MAX,b))-MIN)/(MAX-MIN)*(h-8);
@@ -98,33 +145,36 @@ function drawHist(){
   s.setAttribute('viewBox',`0 0 ${w} ${h}`);
   s.innerHTML=`<line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="#565b5f"/><polyline points="${p}" fill="none" stroke="#ff3b2f" stroke-width="2.5" stroke-linejoin="round"/>`;
 }
-const boost=()=>map==null||baro==null?null:(map-baro)/100;
 function sample(){
   const b=boost(); if(b==null)return;
-  last=Date.now(); if(peak==null||b>peak)peak=b;
-  data.push({t:last,b,map,baro,rpm}); if(data.length>18000)data.shift();
+  if(peak==null||b>peak)peak=b;
+  data.push({t:Date.now(),b,map:get('map'),baro,rpm:get('rpm'),spd:get('spd'),lam:get('lam'),iat:get('iat'),wat:get('wat'),bat:get('bat')}); if(data.length>18000)data.shift();
+}
+let lit=-1;
+function lights(){
+  const r=get('rpm');if(r!=null&&(rpk==null||r>rpk))rpk=r;
+  const n=r==null?0:r>=shift?99:Math.max(0,Math.min(11,Math.floor((r-(shift-2400))/200)));
+  if(n!==lit){lit=n;$('leds').className=n===99?'shift':'';[...$('leds').children].forEach((e,i)=>e.className=i<n?'on':'')}
 }
 function paint(){
-  const fresh=Date.now()-last<2000, b=fresh?boost():null;
-  $('num').textContent=b==null?'–':fmt(b).replace('-','−');
-  document.body.classList.toggle('alert',b!=null&&b>=limit);
-  $('peak').textContent=peak==null?'–':fmt(peak).replace('-','−');
-  $('rpm').textContent=fresh&&rpm!=null?Math.round(rpm):'–';
-  $('map').textContent=fresh&&map!=null?Math.round(map):'–';
+  for(const g of G){const v=value(g);g.v.textContent=v==null?'–':num(v,g.d);
+    g.e.classList.toggle('hot',v!=null&&(g.k==='tur'?boost()>=limit:g.red.some(([a,b])=>a===g.lo?v<b:v>=a)))}
+  const r=get('rpm');$('rev').textContent=r==null?'–':Math.round(r/10)*10;
+  $('peak').textContent=peak==null?'–':num(psi?peak*PSI:peak,psi?1:2);
+  $('rpm').textContent=rpk==null?'–':Math.round(rpk);
+  $('map').textContent=get('map')==null?'–':Math.round(get('map'));
   $('baro').textContent=baro==null?'–':Math.round(baro);
   $('barol').textContent=baroSrc==='estimada'?'Atm. estimada':'Atm. kPa';
-  if(peak!=null){$('pk').setAttribute('visibility','visible');$('pk').setAttribute('transform',`rotate(${ang(peak)} 200 200)`)}else $('pk').setAttribute('visibility','hidden');
-  if(mode==='live'&&map>=255)say('Leitura no limite de 255 kPa: a pressão real pode ser maior.');
-  drawHist();
+  if(mode==='live'&&get('map')>=255)say('Turbo no limite de leitura do sensor: a pressão real pode ser maior.');
+  if(!full)drawHist();
 }
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 function frame(){
-  const b=Date.now()-last<2000?boost():null, target=b??(mode==='off'?0:shown);
-  shown+=(target-shown)*(calm?1:.22);
-  $('needle').setAttribute('transform',`rotate(${ang(shown)} 200 200)`);
-  requestAnimationFrame(frame);
+  for(const g of G){const v=value(g),t=v==null?-135:(Math.max(g.lo,Math.min(g.hi,v))-g.lo)/(g.hi-g.lo)*270-135;
+    g.pos+=(t-g.pos)*(calm?1:.2);if(Math.abs(g.pos-(g.was??999))>.05){g.was=g.pos;g.n.style.transform=`rotate(${g.pos}deg)`}}
+  lights();requestAnimationFrame(frame);
 }
-function clear(){map=baro=rpm=peak=null;baroSrc='';data=[];last=0}
+function clear(){S={};baro=peak=rpk=null;baroSrc='';data=[]}
 
 /* demonstração */
 function stopDemo(){clearInterval(timer);if(mode==='demo'){mode='off';clear();state('Desconectado')}$('demo').textContent='Demonstração'}
@@ -133,7 +183,9 @@ function startDemo(){
   say('Valores simulados, não são do seu carro.');
   const t0=Date.now();
   timer=setInterval(()=>{const t=((Date.now()-t0)/1000+4)%14, k=t<3?0:t<8?Math.min(1,(t-3)/1.6):t<9?1-(t-8):0;
-    map=Math.round(35+k*152+Math.sin(t*9)*1.5);rpm=t<3?830:t<8?1500+(t-3)*760:Math.max(830,5300-(t-8)*1300);sample()},100);
+    set('map',Math.round(35+k*152+Math.sin(t*9)*1.5));set('rpm',t<3?830:t<8.5?1500+(t-3)*790:Math.max(830,5800-(t-8.5)*1300));
+    set('spd',Math.round(t<3?0:t<8.5?(t-3)*17:Math.max(0,94-(t-8.5)*17)));set('lam',k>.9?.88:t>9&&t<11?1.25:1+Math.sin(t*5)*.015);
+    set('iat',34);set('wat',91);set('bat',14.1+Math.sin(t)*.1);sample()},100);
 }
 
 /* ELM327 por Bluetooth LE. Só comandos AT e serviços de leitura; nunca 04 (apagar) nem 2E (gravar). */
@@ -188,13 +240,30 @@ async function setup(){
   else if(r===0&&m>=50&&m<=110){baro=m;baroSrc='lida';log('Atmosfera tirada do coletor com motor parado')}
   else if(baroSrc!=='lida'){baro=100;baroSrc='estimada';say('Atmosfera estimada. Conecte com a ignição ligada e o motor parado para medir.')}
 }
+const near=(r,re)=>{const m=r.toUpperCase().replace(/[^0-9A-F]/g,'').match(re);return m?m.slice(1).map(h=>parseInt(h,16)):null};
+const wide4=async p=>{const b=bytes(await cmd('01'+p,1500,true),'41'+p);return b&&b.length>=4?(b[2]*256+b[3])/32768:null};
+const READ={spd:()=>pid('0D',1,1500,true),wat:async()=>{const v=await pid('05',1,1500,true);return v==null?null:v-40},iat:async()=>{const v=await pid('0F',1,1500,true);return v==null?null:v-40}};
+let combo=false;
+async function probe(){
+  combo=!!near(await cmd('010C0B'),/410C(....)0B(..)/);log(combo?'Leitura combinada ativa':'Leitura separada');
+  READ.lam=null;lamAsk=false;
+  for(const p of ['34','24','44'])if(await wide4(p)!=null){READ.lam=()=>wide4(p);lamAsk=p==='44';log('Lambda pelo sensor '+p);break}
+  if(!READ.lam)log('Lambda não informada pela central');
+  if(await pid('42',2)!=null)READ.bat=async()=>{const v=await pid('42',2,1500,true);return v==null?null:v/1000};
+  else READ.bat=async()=>{const m=(await cmd('ATRV',1500,true)).match(/\d+\.\d+/);return m?+m[0]:null};
+  layout();
+}
+const ORDER=['spd','lam','wat','spd','lam','iat','spd','lam','bat'];
 async function poll(id){
-  let i=0,bad=0;
+  let i=0,bad=0;const miss={};
   while(want&&id===run){
     if(wantScan){wantScan=false;await scan(id);bad=0}
-    try{const m=await pid('0B',1,1500,true);
-      if(m==null){if(++bad>8)throw Error('A central parou de responder.')}else{bad=0;map=m;sample()}
-      if(++i%5===0){const r=await pid('0C',2,1500,true);if(r!=null)rpm=r/4}
+    try{let m;
+      if(combo){const v=near(await cmd('010C0B',1500,true),/410C(....)0B(..)/);if(v){set('rpm',v[0]/4);m=v[1]}}
+      else{const r=await pid('0C',2,1500,true);if(r!=null)set('rpm',r/4);m=await pid('0B',1,1500,true)}
+      if(m==null){if(++bad>8)throw Error('A central parou de responder.')}else{bad=0;set('map',m);sample()}
+      const k=ORDER[i++%ORDER.length];
+      if(READ[k]&&!(miss[k]>4&&i%200>8)){const v=await READ[k]();if(v==null)miss[k]=(miss[k]||0)+1;else{miss[k]=0;set(k,v)}}
       if(i%300===0&&baroSrc==='lida'){const b=await pid('33',1,1500,true);if(b>=50&&b<=110)baro=b}
     }catch(e){if(!dev.gatt.connected||++bad>8)throw e;log(e.message);await pause(150)}
   }
@@ -202,7 +271,7 @@ async function poll(id){
 async function session(){
   const id=++run; let wait=1000, tries=0;
   while(want&&id===run){
-    try{await open();await setup();if(!want)break;mode='live';state('Ao vivo','live');if(baroSrc==='lida')say('');wait=1000;tries=0;await poll(id)}
+    try{await open();await setup();await probe();if(!want)break;mode='live';state('Ao vivo','live');if(baroSrc==='lida')say('');wait=1000;tries=0;await poll(id)}
     catch(e){log('Erro: '+e.message);if(!want)break;mode='wait';say(e.message);try{dev.gatt.disconnect()}catch{}
       if(++tries>=6){want=false;say(e.message+' Toque em Conectar para tentar de novo.');break}
       state('Reconectando…');await pause(wait);wait=Math.min(wait*2,10000)}
@@ -265,15 +334,20 @@ $('connect').onclick=async()=>{
 };
 document.addEventListener('visibilitychange',awake);
 $('demo').onclick=()=>{if(mode==='demo'){stopDemo();say('')}else startDemo()};
-$('reset').onclick=()=>{peak=null;paint()};
-$('unit').onclick=()=>{psi=!psi;save('unit',psi?'psi':'bar');drawDial();paint()};
-$('limit').oninput=e=>{limit=+e.target.value;save('limit',limit);drawDial();paint()};
+$('reset').onclick=()=>{peak=rpk=null;paint()};
+$('full').onclick=()=>{full=true;layout()};$('exit').onclick=()=>{full=false;layout()};
+addEventListener('resize',layout);addEventListener('orientationchange',()=>setTimeout(layout,300));
+$('shift').oninput=e=>{shift=+e.target.value;save('shift',shift);units()};
+/* libera o adaptador ao sair da página */
+addEventListener('pagehide',()=>{want=false;run++;try{dev?.gatt.disconnect()}catch{}});
+$('unit').onclick=()=>{psi=!psi;save('unit',psi?'psi':'bar');units();paint()};
+$('limit').oninput=e=>{limit=+e.target.value;save('limit',limit);units();paint()};
 const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);say(ok)}catch{say('Não foi possível copiar neste navegador.')}};
-$('copy').onclick=()=>data.length?copy('hora;turbo_bar;coletor_kpa;atmosfera_kpa;rpm'+(mode==='demo'?';SIMULADO':'')+'\n'+data.map(d=>[new Date(d.t).toLocaleTimeString('pt-BR')+','+String(d.t%1000).padStart(3,'0'),d.b.toFixed(2).replace('.',','),d.map,d.baro,d.rpm==null?'':Math.round(d.rpm)].join(';')).join('\n'),'Registro copiado. Cole no Notas ou numa planilha.'):say('Ainda não há leituras.');
+$('copy').onclick=()=>data.length?copy('hora;turbo_bar;coletor_kpa;atmosfera_kpa;rpm;km_h;lambda;admissao_c;agua_c;bateria_v'+(mode==='demo'?';SIMULADO':'')+'\n'+data.map(d=>[new Date(d.t).toLocaleTimeString('pt-BR')+','+String(d.t%1000).padStart(3,'0'),d.b.toFixed(2).replace('.',','),d.map,d.baro,...[[d.rpm,0],[d.spd,0],[d.lam,3],[d.iat,0],[d.wat,0],[d.bat,1]].map(([x,n])=>x==null?'':x.toFixed(n).replace('.',','))].join(';')).join('\n'),'Registro copiado. Cole no Notas ou numa planilha.'):say('Ainda não há leituras.');
 $('scan').onclick=()=>{if(mode!=='live'){$('scanmsg').textContent='Conecte ao carro primeiro.';return}wantScan=true;$('scanmsg').textContent='Iniciando…'};
 $('copyrep').onclick=()=>copy(report,'Relatório copiado.');
 $('copylog').onclick=()=>copy(lines.join('\n'),'Diagnóstico copiado.');
-drawDial();setInterval(paint,100);frame();
+units();layout();setInterval(paint,100);frame();
 log(canBle?'Bluetooth disponível no navegador':'Bluetooth indisponível nesta página');
 if(canBle)say('Ligue a ignição e toque em Conectar.');else startDemo();
 }
